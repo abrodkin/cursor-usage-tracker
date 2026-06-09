@@ -1318,6 +1318,8 @@ export function getFullDashboard(days: number = 7): FullDashboard {
           emails: mc.emails.join(","),
         }));
 
+  const modelDailyUsage = getModelDailyUsageFromUsageEvents(days);
+
   const stats: DashboardStats = {
     totalMembers,
     activeMembers,
@@ -1338,6 +1340,7 @@ export function getFullDashboard(days: number = 7): FullDashboard {
       ...mc,
       emails: mc.emails ? mc.emails.split(",") : [],
     })),
+    modelDailyUsage,
     teamDailySpend,
     dailySpendBreakdown,
   };
@@ -2182,6 +2185,40 @@ export function getModelCostsFromUsageEvents(days: number = 30): Array<{
     total_reqs: r.total_reqs,
     emails: r.emails ? r.emails.split(",") : [],
   }));
+}
+
+export function getModelDailyUsageFromUsageEvents(days: number = 30): Array<{
+  date: string;
+  model: string;
+  spend_cents: number;
+  tokens: number;
+  requests: number;
+}> {
+  const db = getDb();
+  const dateFilter = usageEventsDateFilter(days);
+  return db
+    .prepare(
+      `
+    SELECT date(CAST(timestamp AS INTEGER) / 1000, 'unixepoch') as date,
+      model,
+      SUM(${EVENT_COST_SQL}) as spend_cents,
+      SUM(${EVENT_TOKENS_SQL}) as tokens,
+      COUNT(*) as requests
+    FROM usage_events
+    WHERE model != ''
+      AND date(CAST(timestamp AS INTEGER) / 1000, 'unixepoch') >= date('now', ?)
+    GROUP BY date, model
+    HAVING requests > 0
+    ORDER BY date, spend_cents DESC
+  `,
+    )
+    .all(dateFilter) as Array<{
+    date: string;
+    model: string;
+    spend_cents: number;
+    tokens: number;
+    requests: number;
+  }>;
 }
 
 export function getAnalyticsDAU(days: number = 30): Array<{
