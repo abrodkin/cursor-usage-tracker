@@ -64,6 +64,12 @@ function cycleBillingAnchor(db: Database.Database): {
   return { cycleStart, cycleStartMs, teamBilledCents: t.t };
 }
 
+/** Billable cents per usage event: chargedCents from API when present, else token total. */
+const EVENT_COST_SQL = "COALESCE(NULLIF(charged_cents, 0), total_cents)";
+/** All billed tokens (matches Cursor Team Usage "Tokens" metric). */
+const EVENT_TOKENS_SQL =
+  "input_tokens + output_tokens + cache_read_tokens + cache_write_tokens";
+
 function initSchema(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS members (
@@ -127,6 +133,7 @@ function initSchema(db: Database.Database): void {
       max_mode INTEGER NOT NULL DEFAULT 0,
       requests_cost_cents REAL NOT NULL DEFAULT 0,
       total_cents REAL NOT NULL DEFAULT 0,
+      charged_cents REAL NOT NULL DEFAULT 0,
       total_tokens INTEGER NOT NULL DEFAULT 0,
       input_tokens INTEGER NOT NULL DEFAULT 0,
       output_tokens INTEGER NOT NULL DEFAULT 0,
@@ -406,6 +413,16 @@ function runMigrations(db: Database.Database): void {
   }
 
   db.exec(`CREATE INDEX IF NOT EXISTS idx_ai_code_repo ON ai_code_commits(repo_name)`);
+
+  const usageEventCols = db.pragma("table_info(usage_events)") as Array<{ name: string }>;
+  if (!usageEventCols.some((c) => c.name === "charged_cents")) {
+    db.exec(`ALTER TABLE usage_events ADD COLUMN charged_cents REAL NOT NULL DEFAULT 0`);
+  }
+  db.exec(`
+    UPDATE usage_events
+    SET total_tokens = ${EVENT_TOKENS_SQL}
+    WHERE total_tokens < ${EVENT_TOKENS_SQL}
+  `);
 }
 
 export function setMetadata(key: string, value: string): void {
@@ -2348,15 +2365,21 @@ export function upsertUsageEvents(events: FilteredUsageEvent[]): void {
   const db = getDb();
   const stmt = db.prepare(`
     INSERT INTO usage_events (user_email, timestamp, model, kind, max_mode, requests_cost_cents,
-      total_cents, total_tokens, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+      total_cents, charged_cents, total_tokens, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
       is_chargeable, is_headless)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const tx = db.transaction(() => {
     for (const e of events) {
       const email = e.userEmail?.trim();
       if (!email) continue;
       const tu = e.tokenUsage;
+      const tokenCents = tu?.totalCents ?? 0;
+      const chargedCents = e.chargedCents ?? tokenCents;
+      const input = tu?.inputTokens ?? 0;
+      const output = tu?.outputTokens ?? 0;
+      const cacheRead = tu?.cacheReadTokens ?? 0;
+      const cacheWrite = tu?.cacheWriteTokens ?? 0;
       stmt.run(
         email,
         e.timestamp,
@@ -2364,12 +2387,13 @@ export function upsertUsageEvents(events: FilteredUsageEvent[]): void {
         e.kind,
         e.maxMode ? 1 : 0,
         e.requestsCosts,
-        tu?.totalCents ?? 0,
-        (tu?.inputTokens ?? 0) + (tu?.outputTokens ?? 0),
-        tu?.inputTokens ?? 0,
-        tu?.outputTokens ?? 0,
-        tu?.cacheReadTokens ?? 0,
-        tu?.cacheWriteTokens ?? 0,
+        tokenCents,
+        chargedCents,
+        input + output + cacheRead + cacheWrite,
+        input,
+        output,
+        cacheRead,
+        cacheWrite,
         e.isChargeable ? 1 : 0,
         e.isHeadless ? 1 : 0,
       );
@@ -2405,19 +2429,19 @@ export function getUserUsageEventsSummary(
       `
     SELECT model,
       COUNT(*) as requests,
-      SUM(total_cents) as total_cost_cents,
-      ROUND(AVG(total_cents), 2) as avg_cost_cents,
+      SUM(${EVENT_COST_SQL}) as total_cost_cents,
+      ROUND(AVG(${EVENT_COST_SQL}), 2) as avg_cost_cents,
       SUM(CASE WHEN kind LIKE 'Included%' THEN 1 ELSE 0 END) as plan_reqs,
-      SUM(CASE WHEN kind LIKE 'Included%' THEN total_cents ELSE 0 END) as plan_cost_cents,
+      SUM(CASE WHEN kind LIKE 'Included%' THEN ${EVENT_COST_SQL} ELSE 0 END) as plan_cost_cents,
       SUM(CASE WHEN kind = 'Usage-based' THEN 1 ELSE 0 END) as overage_reqs,
-      SUM(CASE WHEN kind = 'Usage-based' THEN total_cents ELSE 0 END) as overage_cost_cents,
+      SUM(CASE WHEN kind = 'Usage-based' THEN ${EVENT_COST_SQL} ELSE 0 END) as overage_cost_cents,
       SUM(CASE WHEN kind LIKE 'Errored%' THEN 1 ELSE 0 END) as error_reqs,
       SUM(CASE WHEN max_mode = 1 THEN 1 ELSE 0 END) as max_mode_reqs,
       ROUND(AVG(cache_read_tokens)) as avg_cache_read_tokens
     FROM usage_events
     WHERE user_email = ? AND CAST(timestamp AS INTEGER) >= ?
     GROUP BY model
-    HAVING SUM(total_cents) > 0 OR COUNT(*) >= 5
+    HAVING SUM(${EVENT_COST_SQL}) > 0 OR COUNT(*) >= 5
     ORDER BY total_cost_cents DESC
   `,
     )

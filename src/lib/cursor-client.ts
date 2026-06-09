@@ -99,6 +99,9 @@ function normalizeFilteredUsageEvent(raw: Record<string, unknown>): FilteredUsag
       totalCents: num(t.totalCents ?? t.total_cents),
     };
   }
+  const chargedRaw = raw.chargedCents ?? raw.charged_cents;
+  const chargedCents =
+    chargedRaw !== undefined && chargedRaw !== null ? num(chargedRaw) : undefined;
   return {
     timestamp: str(raw, "timestamp"),
     model: str(raw, "model"),
@@ -110,6 +113,7 @@ function normalizeFilteredUsageEvent(raw: Record<string, unknown>): FilteredUsag
     userEmail: str(raw, "userEmail", "user_email", "email"),
     isChargeable: Boolean(raw.isChargeable ?? raw.is_chargeable),
     isHeadless: bool(raw.isHeadless ?? raw.is_headless),
+    chargedCents: chargedCents && chargedCents > 0 ? chargedCents : undefined,
   };
 }
 
