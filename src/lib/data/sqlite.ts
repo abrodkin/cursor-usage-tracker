@@ -2205,6 +2205,86 @@ export function getAnalyticsDAU(days: number = 30): Array<{
   }>;
 }
 
+export function getModelUsageSummaryFromUsageEvents(days: number = 30): Array<{
+  model: string;
+  total_messages: number;
+  total_users: number;
+  avg_daily_messages: number;
+}> {
+  const db = getDb();
+  const dateFilter = usageEventsDateFilter(days);
+  return db
+    .prepare(
+      `
+    SELECT model,
+      SUM(${EVENT_TOKENS_SQL}) as total_messages,
+      COUNT(DISTINCT user_email) as total_users,
+      ROUND(SUM(${EVENT_TOKENS_SQL}) * 1.0 / NULLIF(COUNT(DISTINCT date(CAST(timestamp AS INTEGER) / 1000, 'unixepoch')), 0), 0) as avg_daily_messages
+    FROM usage_events
+    WHERE model != ''
+      AND date(CAST(timestamp AS INTEGER) / 1000, 'unixepoch') >= date('now', ?)
+    GROUP BY model
+    ORDER BY total_messages DESC
+  `,
+    )
+    .all(dateFilter) as Array<{
+    model: string;
+    total_messages: number;
+    total_users: number;
+    avg_daily_messages: number;
+  }>;
+}
+
+export function getModelUsageTrendFromUsageEvents(days: number = 30): Array<{
+  date: string;
+  model: string;
+  messages: number;
+  users: number;
+}> {
+  const db = getDb();
+  const dateFilter = usageEventsDateFilter(days);
+  return db
+    .prepare(
+      `
+    SELECT date(CAST(timestamp AS INTEGER) / 1000, 'unixepoch') as date,
+      model,
+      SUM(${EVENT_TOKENS_SQL}) as messages,
+      COUNT(DISTINCT user_email) as users
+    FROM usage_events
+    WHERE model != ''
+      AND date(CAST(timestamp AS INTEGER) / 1000, 'unixepoch') >= date('now', ?)
+    GROUP BY date, model
+    ORDER BY date, messages DESC
+  `,
+    )
+    .all(dateFilter) as Array<{ date: string; model: string; messages: number; users: number }>;
+}
+
+export function resolveModelSummary(days: number = 30): {
+  summary: Array<{
+    model: string;
+    total_messages: number;
+    total_users: number;
+    avg_daily_messages: number;
+  }>;
+  trend: Array<{ date: string; model: string; messages: number; users: number }>;
+  source: "analytics" | "usage_events";
+} {
+  const analyticsSummary = getAnalyticsModelUsageSummary(days);
+  if (analyticsSummary.length > 0) {
+    return {
+      summary: analyticsSummary,
+      trend: getAnalyticsModelUsageTrend(days),
+      source: "analytics",
+    };
+  }
+  return {
+    summary: getModelUsageSummaryFromUsageEvents(days),
+    trend: getModelUsageTrendFromUsageEvents(days),
+    source: "usage_events",
+  };
+}
+
 export function getAnalyticsModelUsageTrend(
   days: number = 30,
 ): Array<{ date: string; model: string; messages: number; users: number }> {
