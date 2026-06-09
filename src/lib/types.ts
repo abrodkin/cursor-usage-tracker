@@ -289,6 +289,8 @@ export interface FilteredUsageEvent {
   userEmail: string;
   isChargeable: boolean;
   isHeadless: boolean;
+  /** Billable amount including Cursor Token Rate; falls back to tokenUsage.totalCents when absent. */
+  chargedCents?: number;
 }
 
 export interface FilteredUsageEventsResponse {

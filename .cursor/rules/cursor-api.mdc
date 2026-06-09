@@ -36,7 +36,8 @@ Returns `{ teamMemberSpend: [{ email, spendCents, fastPremiumRequests }], subscr
 
 ### POST /teams/filtered-usage-events
 Body: `{ email?, startDate?, endDate?, page, pageSize }`
-Returns `{ usageEvents: [{ timestamp, model, kindLabel, tokenUsage: { inputTokens, outputTokens, cacheWriteTokens, cacheReadTokens }, userEmail }], pagination: { hasNextPage } }`
+Returns `{ usageEvents: [{ timestamp, model, kind, userEmail, chargedCents, tokenUsage: { inputTokens, outputTokens, cacheWriteTokens, cacheReadTokens, totalCents } }], pagination: { hasNextPage } }`
+`chargedCents` is the billable amount per event (model cost + Cursor Token Rate when applicable). Sum it to reconcile with `/teams/spend`. `tokenUsage.totalCents` is model cost only.
 Poll at most once per hour (data aggregated hourly). Max 30 days per request.
 
 ### POST /teams/user-spend-limit
