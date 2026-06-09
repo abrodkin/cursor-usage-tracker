@@ -1,7 +1,6 @@
 import {
   getAnalyticsDAU,
-  getAnalyticsModelUsageSummary,
-  getAnalyticsModelUsageTrend,
+  resolveModelSummary,
   getAnalyticsAgentEditsTrend,
   getAnalyticsTabsTrend,
   getAnalyticsMCPSummary,
@@ -20,10 +19,12 @@ export const dynamic = "force-dynamic";
 
 export default function InsightsPage() {
   try {
+    const modelData = resolveModelSummary(30);
     const data = {
       dau: getAnalyticsDAU(30),
-      modelSummary: getAnalyticsModelUsageSummary(30),
-      modelTrend: getAnalyticsModelUsageTrend(30),
+      modelSummary: modelData.summary,
+      modelTrend: modelData.trend,
+      modelSource: modelData.source,
       agentEdits: getAnalyticsAgentEditsTrend(30),
       tabs: getAnalyticsTabsTrend(30),
       mcp: getAnalyticsMCPSummary(30),

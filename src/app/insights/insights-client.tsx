@@ -119,6 +119,7 @@ interface InsightsData {
   dau: DAUEntry[];
   modelSummary: ModelSummary[];
   modelTrend: ModelTrend[];
+  modelSource?: "analytics" | "usage_events";
   agentEdits: AgentEdits[];
   tabs: TabsEntry[];
   mcp: MCPEntry[];
@@ -526,7 +527,14 @@ export function InsightsClient({
         </ExpandableCard>
 
         <ExpandableCard>
-          <ChartCard title="Model Adoption Share (%)">
+          <ChartCard
+            title="Model Adoption Share (%)"
+            subtitle={
+              data.modelSource === "usage_events"
+                ? "By tokens — matches Cursor Team Usage"
+                : undefined
+            }
+          >
             <ResponsiveContainer width="100%" height={180}>
               <AreaChart data={modelShareData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
@@ -1277,17 +1285,22 @@ function RankingCard({
 
 function ChartCard({
   title,
+  subtitle,
   badge,
   children,
 }: {
   title: string;
+  subtitle?: string;
   badge?: "team-wide";
   children: React.ReactNode;
 }) {
   return (
     <div className="bg-zinc-900 rounded-lg border border-zinc-800 p-4">
       <div className="flex items-center gap-2 mb-3">
-        <h3 className="text-xs font-medium text-zinc-400">{title}</h3>
+        <div>
+          <h3 className="text-xs font-medium text-zinc-400">{title}</h3>
+          {subtitle && <p className="text-[10px] text-zinc-500 mt-0.5">{subtitle}</p>}
+        </div>
         {badge === "team-wide" && (
           <span className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-500 border border-zinc-700">
             team-wide

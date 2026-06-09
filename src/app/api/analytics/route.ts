@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   getAnalyticsDAU,
-  getAnalyticsModelUsageSummary,
-  getAnalyticsModelUsageTrend,
+  resolveModelSummary,
   getAnalyticsAgentEditsTrend,
   getAnalyticsTabsTrend,
   getAnalyticsMCPSummary,
@@ -44,10 +43,12 @@ export function GET(request: Request) {
   const emails = resolveGroupEmails(group);
 
   try {
+    const modelData = resolveModelSummary(days);
     return NextResponse.json({
       dau: getAnalyticsDAU(days),
-      modelSummary: getAnalyticsModelUsageSummary(days),
-      modelTrend: getAnalyticsModelUsageTrend(days),
+      modelSummary: modelData.summary,
+      modelTrend: modelData.trend,
+      modelSource: modelData.source,
       agentEdits: getAnalyticsAgentEditsTrend(days),
       tabs: getAnalyticsTabsTrend(days),
       mcp: getAnalyticsMCPSummary(days, emails),
