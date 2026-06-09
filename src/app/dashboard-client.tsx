@@ -6,6 +6,7 @@ import type { FullDashboard } from "@/lib/data";
 import { SpendBarChart } from "@/components/charts/spend-bar-chart";
 import { DailySpendChart } from "@/components/charts/daily-spend-chart";
 import { SpendTrendChart } from "@/components/charts/spend-trend-chart";
+import { ModelUsagePanel } from "@/components/charts/model-usage-panel";
 import { MembersTable } from "@/components/dashboard/members-table";
 import Link from "next/link";
 import { shortModel } from "@/lib/format-utils";
@@ -16,15 +17,6 @@ interface BillingGroupWithMembers {
   name: string;
   member_count: number;
   spend_cents: number;
-  emails: string[];
-}
-
-interface ModelCost {
-  model: string;
-  users: number;
-  avg_spend: number;
-  total_spend: number;
-  total_reqs: number;
   emails: string[];
 }
 
@@ -530,8 +522,10 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           />
         </ExpandableCard>
         <ExpandableCard>
-          <ModelCostComparison
-            data={data.modelCosts}
+          <ModelUsagePanel
+            modelCosts={data.modelCosts}
+            modelDailyUsage={data.modelDailyUsage}
+            timeLabel={timeLabel}
             activeModel={modelFilter?.model ?? null}
             onModelFilter={(model, emails) => {
               setModelFilter((prev) =>
@@ -639,106 +633,6 @@ function buildDailySpendData(breakdown: SpendBreakdownRow[]): {
     points: [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)),
     topNames,
   };
-}
-
-function ModelCostComparison({
-  data,
-  activeModel,
-  onModelFilter,
-}: {
-  data: ModelCost[];
-  activeModel: string | null;
-  onModelFilter: (model: string, emails: string[]) => void;
-}) {
-  const rows = data
-    .filter((d) => d.total_reqs > 0)
-    .map((d) => ({
-      ...d,
-      costPerReq: d.total_spend / d.total_reqs,
-    }))
-    .sort((a, b) => b.costPerReq - a.costPerReq);
-
-  const positiveCosts = rows.map((r) => r.costPerReq).filter((c) => c > 0);
-  const cheapest = positiveCosts.length > 0 ? Math.min(...positiveCosts) : 1;
-
-  const colorForMultiplier = (mult: number) => {
-    if (mult >= 8) return "text-red-400";
-    if (mult >= 4) return "text-amber-400";
-    if (mult >= 2) return "text-yellow-400";
-    return "text-emerald-400";
-  };
-
-  const barColorForMultiplier = (mult: number) => {
-    if (mult >= 8) return "bg-red-500/70";
-    if (mult >= 4) return "bg-amber-500/70";
-    if (mult >= 2) return "bg-yellow-500/70";
-    return "bg-emerald-500/70";
-  };
-
-  const maxCostPerReq = rows.length > 0 ? Math.max(...rows.map((r) => r.costPerReq)) : 1;
-
-  return (
-    <div className="bg-zinc-900 rounded-lg border border-zinc-800 p-4">
-      <h3 className="text-xs font-medium text-zinc-400 mb-2">Model Cost Comparison ($/request)</h3>
-      <div className="overflow-y-auto max-h-[200px]">
-        <table className="w-full text-xs">
-          <thead className="sticky top-0 bg-zinc-900">
-            <tr className="text-zinc-500 border-b border-zinc-800">
-              <th className="text-left py-1 font-medium">Model</th>
-              <th className="text-right py-1 font-medium">$/req</th>
-              <th className="text-right py-1 font-medium">Relative</th>
-              <th className="text-right py-1 font-medium">Users</th>
-              <th className="text-right py-1 font-medium">Total $</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => {
-              const mult = cheapest > 0 ? row.costPerReq / cheapest : 1;
-              const barPct = maxCostPerReq > 0 ? (row.costPerReq / maxCostPerReq) * 100 : 0;
-              return (
-                <tr
-                  key={row.model}
-                  className={`border-b border-zinc-800/30 hover:bg-zinc-800/30 ${activeModel === row.model ? "bg-purple-500/10" : ""}`}
-                >
-                  <td className="py-1 text-zinc-300 font-mono cursor-default" title={row.model}>
-                    {shortModel(row.model)}
-                  </td>
-                  <td className="text-right py-1 font-mono text-zinc-300">
-                    ${row.costPerReq.toFixed(2)}
-                  </td>
-                  <td className="text-right py-1">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <div className="w-14 h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${barColorForMultiplier(mult)}`}
-                          style={{ width: `${Math.min(barPct, 100)}%` }}
-                        />
-                      </div>
-                      <span className={`font-mono w-8 text-right ${colorForMultiplier(mult)}`}>
-                        {mult < 1.05 ? "1x" : `${mult.toFixed(1)}x`}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="text-right py-1">
-                    <button
-                      onClick={() => onModelFilter(row.model, row.emails)}
-                      className={`font-mono cursor-pointer hover:text-purple-300 transition-colors ${activeModel === row.model ? "text-purple-400 font-bold" : "text-zinc-400"}`}
-                      title={`Filter by ${shortModel(row.model)} users`}
-                    >
-                      {row.users}
-                    </button>
-                  </td>
-                  <td className="text-right py-1 font-mono text-zinc-400">
-                    ${row.total_spend.toLocaleString()}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
 }
 
 function Kpi({ label, value, sub }: { label: string; value: string; sub?: string }) {

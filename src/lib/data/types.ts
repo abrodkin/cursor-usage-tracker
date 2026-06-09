@@ -66,6 +66,13 @@ export interface FullDashboard {
     total_reqs: number;
     emails: string[];
   }>;
+  modelDailyUsage: Array<{
+    date: string;
+    model: string;
+    spend_cents: number;
+    tokens: number;
+    requests: number;
+  }>;
   teamDailySpend: Array<{ date: string; spend_cents: number }>;
   dailySpendBreakdown: Array<{ date: string; email: string; name: string; spend_cents: number }>;
 }
