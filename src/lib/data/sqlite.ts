@@ -70,6 +70,11 @@ const EVENT_COST_SQL = "COALESCE(NULLIF(charged_cents, 0), total_cents)";
 const EVENT_TOKENS_SQL =
   "input_tokens + output_tokens + cache_read_tokens + cache_write_tokens";
 
+/** Calendar-day window matching other dashboard queries (`date >= date('now', '-N days')`). */
+function usageEventsDateFilter(days: number): string {
+  return `-${days} days`;
+}
+
 function initSchema(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS members (
@@ -1268,7 +1273,7 @@ export function getFullDashboard(days: number = 7): FullDashboard {
     }>;
   }
 
-  const modelCosts = db
+  const dailyUsageModelCosts = db
     .prepare(
       `
     WITH user_model AS (
@@ -1304,6 +1309,14 @@ export function getFullDashboard(days: number = 7): FullDashboard {
     total_reqs: number;
     emails: string;
   }>;
+
+  const modelCosts =
+    dailyUsageModelCosts.length > 0
+      ? dailyUsageModelCosts
+      : getModelCostsFromUsageEvents(days).map((mc) => ({
+          ...mc,
+          emails: mc.emails.join(","),
+        }));
 
   const stats: DashboardStats = {
     totalMembers,
@@ -1872,7 +1885,10 @@ export function getModelCostBreakdown(): Array<{
     total_reqs: number;
     emails: string;
   }>;
-  return rows.map((r) => ({ ...r, emails: r.emails ? r.emails.split(",") : [] }));
+  if (rows.length > 0) {
+    return rows.map((r) => ({ ...r, emails: r.emails ? r.emails.split(",") : [] }));
+  }
+  return getModelCostsFromUsageEvents(30);
 }
 
 export function getTeamDailySpend(): Array<{ date: string; spend_cents: number }> {
@@ -2115,6 +2131,57 @@ export function upsertAnalyticsClientVersions(entries: AnalyticsClientVersionsEn
     for (const e of entries) stmt.run(e.event_date, e.client_version, e.user_count, e.percentage);
   });
   tx();
+}
+
+export function getModelCostsFromUsageEvents(days: number = 30): Array<{
+  model: string;
+  users: number;
+  avg_spend: number;
+  total_spend: number;
+  spend_cents: number;
+  total_tokens: number;
+  total_reqs: number;
+  emails: string[];
+}> {
+  const db = getDb();
+  const dateFilter = usageEventsDateFilter(days);
+  const rows = db
+    .prepare(
+      `
+    SELECT model,
+      COUNT(DISTINCT user_email) as users,
+      COUNT(*) as total_reqs,
+      ROUND(SUM(${EVENT_COST_SQL}) / 100.0, 2) as total_spend,
+      SUM(${EVENT_COST_SQL}) as spend_cents,
+      SUM(${EVENT_TOKENS_SQL}) as total_tokens,
+      GROUP_CONCAT(DISTINCT user_email) as emails
+    FROM usage_events
+    WHERE model != ''
+      AND date(CAST(timestamp AS INTEGER) / 1000, 'unixepoch') >= date('now', ?)
+    GROUP BY model
+    HAVING total_reqs > 0
+    ORDER BY spend_cents DESC
+  `,
+    )
+    .all(dateFilter) as Array<{
+    model: string;
+    users: number;
+    total_spend: number;
+    spend_cents: number;
+    total_tokens: number;
+    total_reqs: number;
+    emails: string;
+  }>;
+  return rows.map((r) => ({
+    model: r.model,
+    users: r.users,
+    avg_spend: r.users > 0 ? Math.round((r.spend_cents / 100 / r.users) * 100) / 100 : 0,
+    total_spend: r.total_spend,
+    spend_cents: r.spend_cents,
+    total_tokens: r.total_tokens,
+    total_reqs: r.total_reqs,
+    emails: r.emails ? r.emails.split(",") : [],
+  }));
 }
 
 export function getAnalyticsDAU(days: number = 30): Array<{

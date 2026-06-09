@@ -61,6 +61,8 @@ export interface FullDashboard {
     users: number;
     avg_spend: number;
     total_spend: number;
+    spend_cents?: number;
+    total_tokens?: number;
     total_reqs: number;
     emails: string[];
   }>;
