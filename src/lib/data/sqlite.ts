@@ -342,6 +342,58 @@ function initSchema(db: Database.Database): void {
 
     CREATE INDEX IF NOT EXISTS idx_user_commands_email ON analytics_user_commands(email);
 
+    CREATE TABLE IF NOT EXISTS analytics_conversation_insights (
+      email TEXT NOT NULL,
+      period_start TEXT NOT NULL,
+      period_end TEXT NOT NULL,
+      dimension TEXT NOT NULL,
+      key_value TEXT NOT NULL,
+      count INTEGER NOT NULL DEFAULT 0,
+      collected_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (email, period_start, period_end, dimension, key_value)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_conv_insights_email ON analytics_conversation_insights(email);
+
+    CREATE TABLE IF NOT EXISTS analytics_user_file_extensions (
+      date TEXT NOT NULL,
+      email TEXT NOT NULL,
+      file_extension TEXT NOT NULL,
+      total_files INTEGER NOT NULL DEFAULT 0,
+      total_lines_suggested INTEGER NOT NULL DEFAULT 0,
+      total_lines_accepted INTEGER NOT NULL DEFAULT 0,
+      total_lines_rejected INTEGER NOT NULL DEFAULT 0,
+      total_accepts INTEGER NOT NULL DEFAULT 0,
+      total_rejects INTEGER NOT NULL DEFAULT 0,
+      collected_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (date, email, file_extension)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_user_file_ext_email ON analytics_user_file_extensions(email);
+
+    CREATE TABLE IF NOT EXISTS analytics_user_agent_edits (
+      date TEXT NOT NULL,
+      email TEXT NOT NULL,
+      accepted_diffs INTEGER NOT NULL DEFAULT 0,
+      rejected_diffs INTEGER NOT NULL DEFAULT 0,
+      lines_accepted INTEGER NOT NULL DEFAULT 0,
+      lines_suggested INTEGER NOT NULL DEFAULT 0,
+      collected_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (date, email)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_user_agent_edits_email ON analytics_user_agent_edits(email);
+
+    CREATE TABLE IF NOT EXISTS analytics_user_ask_mode (
+      date TEXT NOT NULL,
+      email TEXT NOT NULL,
+      usage INTEGER NOT NULL DEFAULT 0,
+      collected_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (date, email)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_user_ask_mode_email ON analytics_user_ask_mode(email);
+
     CREATE TABLE IF NOT EXISTS ai_code_commits (
       email TEXT NOT NULL,
       date TEXT NOT NULL,
@@ -2811,6 +2863,324 @@ export function upsertAnalyticsUserCommands(
     for (const e of entries) stmt.run(e.date, e.email, e.command_name, e.usage);
   });
   tx();
+}
+
+export function upsertConversationInsights(
+  email: string,
+  periodStart: string,
+  periodEnd: string,
+  entries: Array<{ dimension: string; key_value: string; count: number }>,
+): void {
+  const db = getDb();
+  const del = db.prepare(
+    `DELETE FROM analytics_conversation_insights WHERE email = ? AND period_start = ? AND period_end = ?`,
+  );
+  const stmt = db.prepare(`
+    INSERT INTO analytics_conversation_insights (email, period_start, period_end, dimension, key_value, count)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(email, period_start, period_end, dimension, key_value) DO UPDATE SET
+      count = excluded.count, collected_at = datetime('now')
+  `);
+  const tx = db.transaction(() => {
+    del.run(email, periodStart, periodEnd);
+    for (const e of entries) {
+      stmt.run(email, periodStart, periodEnd, e.dimension, e.key_value, e.count);
+    }
+  });
+  tx();
+}
+
+export function upsertAnalyticsUserFileExtensions(
+  entries: Array<{
+    date: string;
+    email: string;
+    file_extension: string;
+    total_files: number;
+    total_lines_suggested: number;
+    total_lines_accepted: number;
+    total_lines_rejected: number;
+    total_accepts: number;
+    total_rejects: number;
+  }>,
+): void {
+  const db = getDb();
+  const stmt = db.prepare(`
+    INSERT INTO analytics_user_file_extensions (date, email, file_extension, total_files,
+      total_lines_suggested, total_lines_accepted, total_lines_rejected, total_accepts, total_rejects)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(date, email, file_extension) DO UPDATE SET
+      total_files = excluded.total_files,
+      total_lines_suggested = excluded.total_lines_suggested,
+      total_lines_accepted = excluded.total_lines_accepted,
+      total_lines_rejected = excluded.total_lines_rejected,
+      total_accepts = excluded.total_accepts,
+      total_rejects = excluded.total_rejects,
+      collected_at = datetime('now')
+  `);
+  const tx = db.transaction(() => {
+    for (const e of entries) {
+      stmt.run(
+        e.date,
+        e.email,
+        e.file_extension,
+        e.total_files,
+        e.total_lines_suggested,
+        e.total_lines_accepted,
+        e.total_lines_rejected,
+        e.total_accepts,
+        e.total_rejects,
+      );
+    }
+  });
+  tx();
+}
+
+export function upsertAnalyticsUserAgentEdits(
+  entries: Array<{
+    date: string;
+    email: string;
+    accepted_diffs: number;
+    rejected_diffs: number;
+    lines_accepted: number;
+    lines_suggested: number;
+  }>,
+): void {
+  const db = getDb();
+  const stmt = db.prepare(`
+    INSERT INTO analytics_user_agent_edits (date, email, accepted_diffs, rejected_diffs, lines_accepted, lines_suggested)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(date, email) DO UPDATE SET
+      accepted_diffs = excluded.accepted_diffs,
+      rejected_diffs = excluded.rejected_diffs,
+      lines_accepted = excluded.lines_accepted,
+      lines_suggested = excluded.lines_suggested,
+      collected_at = datetime('now')
+  `);
+  const tx = db.transaction(() => {
+    for (const e of entries) {
+      stmt.run(
+        e.date,
+        e.email,
+        e.accepted_diffs,
+        e.rejected_diffs,
+        e.lines_accepted,
+        e.lines_suggested,
+      );
+    }
+  });
+  tx();
+}
+
+export function upsertAnalyticsUserAskMode(
+  entries: Array<{ date: string; email: string; usage: number }>,
+): void {
+  const db = getDb();
+  const stmt = db.prepare(`
+    INSERT INTO analytics_user_ask_mode (date, email, usage)
+    VALUES (?, ?, ?)
+    ON CONFLICT(date, email) DO UPDATE SET
+      usage = excluded.usage, collected_at = datetime('now')
+  `);
+  const tx = db.transaction(() => {
+    for (const e of entries) stmt.run(e.date, e.email, e.usage);
+  });
+  tx();
+}
+
+export function getHighSpendEmails(thresholdCents: number = 7000): string[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT email FROM spending
+       WHERE cycle_start = (SELECT MAX(cycle_start) FROM spending)
+         AND spend_cents >= ?
+       ORDER BY spend_cents DESC`,
+    )
+    .all(thresholdCents) as Array<{ email: string }>;
+  return rows.map((r) => r.email);
+}
+
+export function getUserConversationInsights(
+  email: string,
+): Array<{ dimension: string; key_value: string; count: number }> {
+  const db = getDb();
+  return db
+    .prepare(
+      `SELECT dimension, key_value, count FROM analytics_conversation_insights
+       WHERE email = ? AND period_start = (
+         SELECT MAX(period_start) FROM analytics_conversation_insights WHERE email = ?
+       )`,
+    )
+    .all(email, email) as Array<{ dimension: string; key_value: string; count: number }>;
+}
+
+export function getUserFileExtensionsSummary(
+  email: string,
+  days: number = 30,
+): Array<{
+  file_extension: string;
+  total_files: number;
+  total_lines_accepted: number;
+  total_lines_suggested: number;
+}> {
+  const db = getDb();
+  return db
+    .prepare(
+      `SELECT file_extension,
+        SUM(total_files) as total_files,
+        SUM(total_lines_accepted) as total_lines_accepted,
+        SUM(total_lines_suggested) as total_lines_suggested
+       FROM analytics_user_file_extensions
+       WHERE email = ? AND date >= date('now', ?)
+       GROUP BY file_extension
+       ORDER BY total_lines_accepted DESC`,
+    )
+    .all(email, `-${days} days`) as Array<{
+    file_extension: string;
+    total_files: number;
+    total_lines_accepted: number;
+    total_lines_suggested: number;
+  }>;
+}
+
+export function getUserAskModeTotal(email: string, days: number = 30): number {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT COALESCE(SUM(usage), 0) as t FROM analytics_user_ask_mode
+       WHERE email = ? AND date >= date('now', ?)`,
+    )
+    .get(email, `-${days} days`) as { t: number };
+  return row.t;
+}
+
+export function getUserUsageEventRows(
+  email: string,
+  days: number = 30,
+  billingCycleStart?: string | null,
+): Array<{
+  timestamp: string;
+  model: string;
+  cost_cents: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+}> {
+  const db = getDb();
+  const rollingSince = Date.now() - days * 24 * 60 * 60 * 1000;
+  const since = billingCycleStart
+    ? new Date(`${billingCycleStart}T12:00:00.000Z`).getTime()
+    : rollingSince;
+  return db
+    .prepare(
+      `SELECT timestamp, model,
+        ${EVENT_COST_SQL} as cost_cents,
+        input_tokens, output_tokens, cache_read_tokens, cache_write_tokens
+       FROM usage_events
+       WHERE user_email = ? AND CAST(timestamp AS INTEGER) >= ?
+       ORDER BY CAST(timestamp AS INTEGER)`,
+    )
+    .all(email, since) as Array<{
+    timestamp: string;
+    model: string;
+    cost_cents: number;
+    input_tokens: number;
+    output_tokens: number;
+    cache_read_tokens: number;
+    cache_write_tokens: number;
+  }>;
+}
+
+export function getTeamMedianCostPerRequest(days: number = 30): number {
+  const db = getDb();
+  const dateFilter = usageEventsDateFilter(days);
+  const rows = db
+    .prepare(
+      `SELECT SUM(${EVENT_COST_SQL}) * 1.0 / COUNT(*) as cpr
+       FROM usage_events
+       WHERE model != '' AND date(CAST(timestamp AS INTEGER) / 1000, 'unixepoch') >= date('now', ?)
+       GROUP BY user_email
+       HAVING COUNT(*) >= 5`,
+    )
+    .all(dateFilter) as Array<{ cpr: number }>;
+  if (rows.length === 0) return 0;
+  const sorted = rows.map((r) => r.cpr).sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const midVal = sorted[mid] ?? 0;
+  const prevVal = sorted[mid - 1] ?? 0;
+  return sorted.length % 2 ? midVal : (prevVal + midVal) / 2;
+}
+
+export function getUserActivitySummary(
+  email: string,
+  days: number = 30,
+): {
+  agent_requests: number;
+  active_days: number;
+  lines_added: number;
+  total_applies: number;
+  total_accepts: number;
+} {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT
+        COALESCE(SUM(agent_requests), 0) as agent_requests,
+        COUNT(DISTINCT CASE WHEN is_active = 1 THEN date END) as active_days,
+        COALESCE(SUM(lines_added), 0) as lines_added,
+        COALESCE(SUM(total_applies), 0) as total_applies,
+        COALESCE(SUM(total_accepts), 0) as total_accepts
+       FROM daily_usage
+       WHERE email = ? AND date >= date('now', ?)`,
+    )
+    .get(email, `-${days} days`) as {
+    agent_requests: number;
+    active_days: number;
+    lines_added: number;
+    total_applies: number;
+    total_accepts: number;
+  };
+  return row;
+}
+
+export function getUserMaxCppLinesPerDay(email: string, days: number = 30): number {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT MAX(day_lines) as m FROM (
+         SELECT date, SUM(total_lines_accepted) as day_lines
+         FROM analytics_user_file_extensions
+         WHERE email = ? AND date >= date('now', ?)
+           AND file_extension IN ('cpp', 'cc', 'c', 'h', 'hpp')
+         GROUP BY date
+       )`,
+    )
+    .get(email, `-${days} days`) as { m: number | null };
+  return row?.m ?? 0;
+}
+
+export function getSpendAnalysisCohort(thresholdCents: number = 7000): Array<{
+  email: string;
+  name: string;
+  spend_cents: number;
+  monthly_limit_dollars: number | null;
+}> {
+  const db = getDb();
+  return db
+    .prepare(
+      `SELECT s.email, s.name, s.spend_cents, s.monthly_limit_dollars
+       FROM spending s
+       WHERE s.cycle_start = (SELECT MAX(cycle_start) FROM spending)
+         AND s.spend_cents >= ?
+       ORDER BY s.spend_cents DESC`,
+    )
+    .all(thresholdCents) as Array<{
+    email: string;
+    name: string;
+    spend_cents: number;
+    monthly_limit_dollars: number | null;
+  }>;
 }
 
 export function upsertAICodeCommits(commits: AICodeCommit[]): void {

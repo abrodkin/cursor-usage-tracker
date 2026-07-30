@@ -19,6 +19,10 @@ import type {
   AnalyticsPlansResponse,
   ByUserMCPResponse,
   ByUserCommandsResponse,
+  ByUserFileExtensionsResponse,
+  ByUserAgentEditsResponse,
+  ByUserAskModeResponse,
+  ConversationInsightsResponse,
 } from "./types";
 
 interface CursorClientOptions {
@@ -332,10 +336,100 @@ export class CursorClient {
   }
 
   async getAnalyticsCommandsByUser(
-    options: { startDate?: string; endDate?: string; page?: number; pageSize?: number } = {},
+    options: {
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      pageSize?: number;
+      users?: string[];
+    } = {},
   ): Promise<ByUserCommandsResponse> {
     const params = this.byUserParams(options);
     return this.request<ByUserCommandsResponse>(`/analytics/by-user/commands?${params}`);
+  }
+
+  async getAnalyticsFileExtensionsByUser(
+    options: {
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      pageSize?: number;
+      users?: string[];
+    } = {},
+  ): Promise<ByUserFileExtensionsResponse> {
+    const params = this.byUserParams(options);
+    return this.request<ByUserFileExtensionsResponse>(
+      `/analytics/by-user/top-file-extensions?${params}`,
+    );
+  }
+
+  async getAnalyticsAgentEditsByUser(
+    options: {
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      pageSize?: number;
+      users?: string[];
+    } = {},
+  ): Promise<ByUserAgentEditsResponse> {
+    const params = this.byUserParams(options);
+    return this.request<ByUserAgentEditsResponse>(`/analytics/by-user/agent-edits?${params}`);
+  }
+
+  async getAnalyticsAskModeByUser(
+    options: {
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      pageSize?: number;
+      users?: string[];
+    } = {},
+  ): Promise<ByUserAskModeResponse> {
+    const params = this.byUserParams(options);
+    return this.request<ByUserAskModeResponse>(`/analytics/by-user/ask-mode?${params}`);
+  }
+
+  async getConversationInsights(
+    options: {
+      startDate?: string;
+      endDate?: string;
+      users?: string[];
+      include?: string[];
+    } = {},
+  ): Promise<ConversationInsightsResponse | null> {
+    const params = new URLSearchParams();
+    params.set("startDate", options.startDate ?? "30d");
+    params.set("endDate", options.endDate ?? "today");
+    const include = options.include ?? [
+      "intents",
+      "complexity",
+      "categories",
+      "guidanceLevels",
+      "workTypes",
+    ];
+    for (const slice of include) params.append("include", slice);
+    if (options.users?.length) params.set("users", options.users.join(","));
+
+    const url = `${this.baseUrl}/analytics/team/conversation-insights?${params}`;
+    const credentials = Buffer.from(`${this.apiKey}:`).toString("base64");
+    const response = await fetch(url, {
+      headers: {
+        Authorization: `Basic ${credentials}`,
+        "Content-Type": "application/json",
+      },
+    });
+    if (response.status === 401) return null;
+    if (response.status === 429) {
+      const retryAfter = response.headers.get("Retry-After");
+      const waitMs = retryAfter ? parseInt(retryAfter, 10) * 1000 : 60_000;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      return this.getConversationInsights(options);
+    }
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`Cursor API ${response.status}: ${text}`);
+    }
+    return response.json() as Promise<ConversationInsightsResponse>;
   }
 
   private byUserParams(options: {
@@ -343,12 +437,14 @@ export class CursorClient {
     endDate?: string;
     page?: number;
     pageSize?: number;
+    users?: string[];
   }): string {
     const params = new URLSearchParams();
     params.set("startDate", options.startDate ?? "30d");
     params.set("endDate", options.endDate ?? "today");
     params.set("page", String(options.page ?? 1));
     params.set("pageSize", String(options.pageSize ?? 500));
+    if (options.users?.length) params.set("users", options.users.join(","));
     return params.toString();
   }
 

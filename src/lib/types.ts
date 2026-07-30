@@ -246,6 +246,60 @@ export interface ByUserCommandsResponse {
   params: Record<string, unknown>;
 }
 
+export interface ByUserFileExtensionsResponse {
+  data: Record<string, AnalyticsFileExtensionsEntry[]>;
+  pagination: ByUserPagination;
+  params: Record<string, unknown>;
+}
+
+export interface ByUserAgentEditsResponse {
+  data: Record<string, AnalyticsAgentEditsEntry[]>;
+  pagination: ByUserPagination;
+  params: Record<string, unknown>;
+}
+
+export interface ConversationInsightsCount {
+  count: number;
+  intent?: string;
+  complexity?: string;
+  category?: string;
+  guidanceLevel?: string;
+  workType?: string;
+  [key: string]: string | number | undefined;
+}
+
+export interface ConversationInsightsSlice {
+  distribution: ConversationInsightsCount[];
+  topValues?: ConversationInsightsCount[];
+  timeSeries?: Array<{ date: string; count: number; [key: string]: string | number }>;
+}
+
+export interface ConversationInsightsData {
+  intents?: ConversationInsightsSlice & {
+    subcategories?: Record<string, Array<{ subcategory: string; count: number }>>;
+  };
+  complexity?: ConversationInsightsSlice;
+  categories?: ConversationInsightsSlice;
+  guidanceLevels?: ConversationInsightsSlice;
+  workTypes?: ConversationInsightsSlice;
+}
+
+export interface ConversationInsightsResponse {
+  data: ConversationInsightsData;
+  params: Record<string, unknown>;
+}
+
+export interface AnalyticsAskModeEntry {
+  event_date: string;
+  usage: number;
+}
+
+export interface ByUserAskModeResponse {
+  data: Record<string, AnalyticsAskModeEntry[]>;
+  pagination: ByUserPagination;
+  params: Record<string, unknown>;
+}
+
 export interface AICodeCommit {
   commitHash: string;
   repoName: string;
