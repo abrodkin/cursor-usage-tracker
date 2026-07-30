@@ -67,6 +67,7 @@ export interface DailyUsage {
   agentRequests: number;
   usageBasedReqs: number;
   mostUsedModel: string;
+  applyMostUsedExtension: string;
   tabMostUsedExtension: string;
   clientVersion: string;
 }
@@ -301,6 +302,7 @@ export interface FilteredUsageEvent {
   isHeadless: boolean;
   /** Billable amount including Cursor Token Rate; falls back to tokenUsage.totalCents when absent. */
   chargedCents?: number;
+  cursorTokenFee?: number;
 }
 
 export interface FilteredUsageEventsResponse {

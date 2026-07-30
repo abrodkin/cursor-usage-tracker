@@ -102,6 +102,8 @@ function normalizeFilteredUsageEvent(raw: Record<string, unknown>): FilteredUsag
   const chargedRaw = raw.chargedCents ?? raw.charged_cents;
   const chargedCents =
     chargedRaw !== undefined && chargedRaw !== null ? num(chargedRaw) : undefined;
+  const feeRaw = raw.cursorTokenFee ?? raw.cursor_token_fee;
+  const cursorTokenFee = feeRaw !== undefined && feeRaw !== null ? num(feeRaw) : undefined;
   return {
     timestamp: str(raw, "timestamp"),
     model: str(raw, "model"),
@@ -114,6 +116,7 @@ function normalizeFilteredUsageEvent(raw: Record<string, unknown>): FilteredUsag
     isChargeable: Boolean(raw.isChargeable ?? raw.is_chargeable),
     isHeadless: bool(raw.isHeadless ?? raw.is_headless),
     chargedCents: chargedCents && chargedCents > 0 ? chargedCents : undefined,
+    cursorTokenFee: cursorTokenFee && cursorTokenFee > 0 ? cursorTokenFee : undefined,
   };
 }
 
@@ -221,6 +224,7 @@ export class CursorClient {
           agentRequests: entry.agentRequests,
           usageBasedReqs: entry.usageBasedReqs,
           mostUsedModel: entry.mostUsedModel,
+          applyMostUsedExtension: entry.applyMostUsedExtension ?? "",
           tabMostUsedExtension: entry.tabMostUsedExtension,
           clientVersion: entry.clientVersion ?? "",
         });

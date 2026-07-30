@@ -428,6 +428,15 @@ function runMigrations(db: Database.Database): void {
     SET total_tokens = ${EVENT_TOKENS_SQL}
     WHERE total_tokens < ${EVENT_TOKENS_SQL}
   `);
+
+  const dailyUsageCols = db.pragma("table_info(daily_usage)") as Array<{ name: string }>;
+  if (!dailyUsageCols.some((c) => c.name === "apply_most_used_extension")) {
+    db.exec(`ALTER TABLE daily_usage ADD COLUMN apply_most_used_extension TEXT`);
+  }
+
+  if (!usageEventCols.some((c) => c.name === "cursor_token_fee")) {
+    db.exec(`ALTER TABLE usage_events ADD COLUMN cursor_token_fee REAL NOT NULL DEFAULT 0`);
+  }
 }
 
 export function setMetadata(key: string, value: string): void {
@@ -475,8 +484,8 @@ export function upsertDailyUsage(entries: DailyUsage[]): void {
     INSERT INTO daily_usage (date, email, user_id, is_active, lines_added, lines_deleted,
       accepted_lines_added, accepted_lines_deleted, total_applies, total_accepts, total_rejects,
       total_tabs_shown, tabs_accepted, composer_requests, chat_requests, agent_requests,
-      usage_based_reqs, most_used_model, tab_most_used_extension, client_version)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      usage_based_reqs, most_used_model, apply_most_used_extension, tab_most_used_extension, client_version)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(date, email) DO UPDATE SET
       user_id = excluded.user_id,
       is_active = excluded.is_active,
@@ -494,6 +503,7 @@ export function upsertDailyUsage(entries: DailyUsage[]): void {
       agent_requests = excluded.agent_requests,
       usage_based_reqs = excluded.usage_based_reqs,
       most_used_model = excluded.most_used_model,
+      apply_most_used_extension = excluded.apply_most_used_extension,
       tab_most_used_extension = excluded.tab_most_used_extension,
       client_version = excluded.client_version,
       collected_at = datetime('now')
@@ -520,6 +530,7 @@ export function upsertDailyUsage(entries: DailyUsage[]): void {
         e.agentRequests,
         e.usageBasedReqs,
         e.mostUsedModel,
+        e.applyMostUsedExtension,
         e.tabMostUsedExtension,
         e.clientVersion,
       );
@@ -2549,9 +2560,9 @@ export function upsertUsageEvents(events: FilteredUsageEvent[]): void {
   const db = getDb();
   const stmt = db.prepare(`
     INSERT INTO usage_events (user_email, timestamp, model, kind, max_mode, requests_cost_cents,
-      total_cents, charged_cents, total_tokens, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+      total_cents, charged_cents, cursor_token_fee, total_tokens, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
       is_chargeable, is_headless)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const tx = db.transaction(() => {
     for (const e of events) {
@@ -2560,6 +2571,7 @@ export function upsertUsageEvents(events: FilteredUsageEvent[]): void {
       const tu = e.tokenUsage;
       const tokenCents = tu?.totalCents ?? 0;
       const chargedCents = e.chargedCents ?? tokenCents;
+      const cursorTokenFee = e.cursorTokenFee ?? 0;
       const input = tu?.inputTokens ?? 0;
       const output = tu?.outputTokens ?? 0;
       const cacheRead = tu?.cacheReadTokens ?? 0;
@@ -2573,6 +2585,7 @@ export function upsertUsageEvents(events: FilteredUsageEvent[]): void {
         e.requestsCosts,
         tokenCents,
         chargedCents,
+        cursorTokenFee,
         input + output + cacheRead + cacheWrite,
         input,
         output,
