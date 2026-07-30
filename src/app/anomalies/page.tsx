@@ -1,12 +1,15 @@
 import { getAnomalyTimeline } from "@/lib/data";
+import { getSpendAnalysisReport } from "@/lib/usage-analysis";
 import { AnomaliesClient } from "./anomalies-client";
 
 export const dynamic = "force-dynamic";
 
 export default function AnomaliesPage() {
   let timeline;
+  let spendCohort;
   try {
     timeline = getAnomalyTimeline(30);
+    spendCohort = getSpendAnalysisReport(7000, 30);
   } catch {
     return (
       <div className="text-center py-20">
@@ -16,5 +19,5 @@ export default function AnomaliesPage() {
     );
   }
 
-  return <AnomaliesClient timeline={timeline} />;
+  return <AnomaliesClient timeline={timeline} spendCohort={spendCohort} />;
 }

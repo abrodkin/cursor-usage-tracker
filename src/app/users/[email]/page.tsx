@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getUserStats } from "@/lib/data";
+import { analyzeUserUsage } from "@/lib/usage-analysis";
 import { UserDetailClient } from "./user-detail-client";
 
 export const dynamic = "force-dynamic";
@@ -27,5 +28,11 @@ export default async function UserPage({ params }: PageProps) {
     );
   }
 
-  return <UserDetailClient email={decodedEmail} stats={stats} />;
+  return (
+    <UserDetailClient
+      email={decodedEmail}
+      stats={stats}
+      usageAnalysis={analyzeUserUsage(decodedEmail, 30)}
+    />
+  );
 }
