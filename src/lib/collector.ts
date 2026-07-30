@@ -1,5 +1,5 @@
 import { getCursorClient } from "./cursor-client";
-import type { FilteredUsageEvent } from "./types";
+import type { FilteredUsageEvent, ConversationInsightsData } from "./types";
 import {
   upsertMembers,
   upsertDailyUsage,
@@ -19,6 +19,11 @@ import {
   upsertAnalyticsPlans,
   upsertAnalyticsUserMCP,
   upsertAnalyticsUserCommands,
+  upsertConversationInsights,
+  upsertAnalyticsUserFileExtensions,
+  upsertAnalyticsUserAgentEdits,
+  upsertAnalyticsUserAskMode,
+  getHighSpendEmails,
   upsertAICodeCommits,
   logCollection,
   setMetadata,
@@ -376,6 +381,168 @@ async function collectAnalytics(
         return total;
       },
     },
+    {
+      name: "user-file-extensions",
+      fn: async () => {
+        const highSpend = getHighSpendEmails(7000);
+        let total = 0;
+        const collectForUsers = async (users?: string[]) => {
+          let page = 1;
+          const snapshotDate = new Date().toISOString().slice(0, 10);
+          while (true) {
+            const data = await client.getAnalyticsFileExtensionsByUser({
+              ...opts,
+              page,
+              pageSize: 500,
+              users,
+            });
+            const entries: Array<{
+              date: string;
+              email: string;
+              file_extension: string;
+              total_files: number;
+              total_lines_suggested: number;
+              total_lines_accepted: number;
+              total_lines_rejected: number;
+              total_accepts: number;
+              total_rejects: number;
+            }> = [];
+            for (const [email, items] of Object.entries(data.data)) {
+              for (const item of items) {
+                entries.push({
+                  date: item.event_date ?? snapshotDate,
+                  email,
+                  file_extension: item.file_extension,
+                  total_files: item.total_files,
+                  total_lines_suggested: item.total_lines_suggested,
+                  total_lines_accepted: item.total_lines_accepted,
+                  total_lines_rejected: item.total_lines_rejected,
+                  total_accepts: item.total_accepts,
+                  total_rejects: item.total_rejects,
+                });
+              }
+            }
+            if (entries.length > 0) upsertAnalyticsUserFileExtensions(entries);
+            total += entries.length;
+            if (!data.pagination.hasNextPage) break;
+            page++;
+          }
+        };
+        if (highSpend.length > 0) {
+          for (const email of highSpend) await collectForUsers([email]);
+        } else {
+          await collectForUsers();
+        }
+        return total;
+      },
+    },
+    {
+      name: "user-agent-edits",
+      fn: async () => {
+        const highSpend = getHighSpendEmails(7000);
+        let total = 0;
+        const collectForUsers = async (users?: string[]) => {
+          let page = 1;
+          while (true) {
+            const data = await client.getAnalyticsAgentEditsByUser({
+              ...opts,
+              page,
+              pageSize: 500,
+              users,
+            });
+            const entries: Array<{
+              date: string;
+              email: string;
+              accepted_diffs: number;
+              rejected_diffs: number;
+              lines_accepted: number;
+              lines_suggested: number;
+            }> = [];
+            for (const [email, items] of Object.entries(data.data)) {
+              for (const item of items) {
+                entries.push({
+                  date: item.event_date,
+                  email,
+                  accepted_diffs: item.total_accepted_diffs,
+                  rejected_diffs: item.total_rejected_diffs,
+                  lines_accepted: item.total_lines_accepted,
+                  lines_suggested: item.total_lines_suggested,
+                });
+              }
+            }
+            if (entries.length > 0) upsertAnalyticsUserAgentEdits(entries);
+            total += entries.length;
+            if (!data.pagination.hasNextPage) break;
+            page++;
+          }
+        };
+        if (highSpend.length > 0) {
+          for (const email of highSpend) await collectForUsers([email]);
+        } else {
+          await collectForUsers();
+        }
+        return total;
+      },
+    },
+    {
+      name: "user-ask-mode",
+      fn: async () => {
+        const highSpend = getHighSpendEmails(7000);
+        let total = 0;
+        const collectForUsers = async (users?: string[]) => {
+          let page = 1;
+          while (true) {
+            const data = await client.getAnalyticsAskModeByUser({
+              ...opts,
+              page,
+              pageSize: 500,
+              users,
+            });
+            const entries: Array<{ date: string; email: string; usage: number }> = [];
+            for (const [email, items] of Object.entries(data.data)) {
+              for (const item of items) {
+                entries.push({ date: item.event_date, email, usage: item.usage });
+              }
+            }
+            if (entries.length > 0) upsertAnalyticsUserAskMode(entries);
+            total += entries.length;
+            if (!data.pagination.hasNextPage) break;
+            page++;
+          }
+        };
+        if (highSpend.length > 0) {
+          for (const email of highSpend) await collectForUsers([email]);
+        } else {
+          await collectForUsers();
+        }
+        return total;
+      },
+    },
+    {
+      name: "conversation-insights",
+      fn: async () => {
+        const highSpend = getHighSpendEmails(7000);
+        const targets = highSpend.length > 0 ? highSpend : [];
+        if (targets.length === 0) return 0;
+        const periodStart =
+          new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) ?? "";
+        const periodEnd = new Date().toISOString().slice(0, 10) ?? "";
+        let total = 0;
+        for (const email of targets) {
+          const data = await client.getConversationInsights({
+            ...opts,
+            users: [email],
+          });
+          if (!data) continue;
+          const entries = flattenConversationInsights(data.data);
+          if (entries.length > 0) {
+            upsertConversationInsights(email, periodStart, periodEnd, entries);
+            total += entries.length;
+          }
+        }
+        return total;
+      },
+    },
   ];
 
   // AI Code Tracking (separate from analytics — different API, paginated)
@@ -413,4 +580,30 @@ async function collectAnalytics(
 
   result.analytics = totalRecords;
   console.log(`[collect] Analytics total: ${totalRecords} entries`);
+}
+
+function flattenConversationInsights(
+  data: ConversationInsightsData,
+): Array<{ dimension: string; key_value: string; count: number }> {
+  const out: Array<{ dimension: string; key_value: string; count: number }> = [];
+  const addSlice = (
+    dimension: string,
+    items: Array<Record<string, string | number | undefined>> | undefined,
+    keyField: string,
+  ) => {
+    if (!items) return;
+    for (const item of items) {
+      const key = item[keyField];
+      const count = item.count;
+      if (typeof key === "string" && typeof count === "number" && count > 0) {
+        out.push({ dimension, key_value: key, count });
+      }
+    }
+  };
+  addSlice("intents", data.intents?.distribution, "intent");
+  addSlice("complexity", data.complexity?.distribution, "complexity");
+  addSlice("categories", data.categories?.distribution, "category");
+  addSlice("guidanceLevels", data.guidanceLevels?.distribution, "guidanceLevel");
+  addSlice("workTypes", data.workTypes?.distribution, "workType");
+  return out;
 }
