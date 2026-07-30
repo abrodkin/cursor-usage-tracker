@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import type { SpendCohortRow } from "@/components/users/high-spend-cohort-table";
+import { HighSpendCohortTable } from "@/components/users/high-spend-cohort-table";
 import { StatCard } from "@/components/dashboard/stat-card";
 import { timeAgo } from "@/lib/date-utils";
 import type { Anomaly, Incident } from "@/lib/types";
@@ -16,6 +18,7 @@ interface AnomalyTimeline {
 
 interface AnomaliesClientProps {
   timeline: AnomalyTimeline;
+  spendCohort: SpendCohortRow[];
 }
 
 type Filter = "all" | "open" | "resolved";
@@ -43,7 +46,7 @@ interface MergedRow {
   isOpen: boolean;
 }
 
-export function AnomaliesClient({ timeline }: AnomaliesClientProps) {
+export function AnomaliesClient({ timeline, spendCohort }: AnomaliesClientProps) {
   const [filter, setFilter] = useState<Filter>("all");
 
   const openAnomalies = timeline.anomalies.filter((a) => !a.resolvedAt);
@@ -79,6 +82,8 @@ export function AnomaliesClient({ timeline }: AnomaliesClientProps) {
         <h1 className="text-2xl font-bold mb-1">Anomalies & Incidents</h1>
         <p className="text-zinc-400 text-sm">MTTD / MTTI / MTTR monitoring — Last 30 days</p>
       </div>
+
+      <HighSpendCohortTable users={spendCohort} />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
         <StatCard

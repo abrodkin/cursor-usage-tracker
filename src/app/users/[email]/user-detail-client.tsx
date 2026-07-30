@@ -5,6 +5,8 @@ import { SpendTrendChart } from "@/components/charts/spend-trend-chart";
 import { formatDateShort } from "@/lib/date-utils";
 import { shortModel } from "@/lib/format-utils";
 import { ExpandableCard } from "@/components/expandable-card";
+import { UsageEfficiencyPanel } from "@/components/users/usage-efficiency-panel";
+import type { UsageAnalysisResult } from "@/lib/usage-analysis";
 import type { Anomaly } from "@/lib/types";
 import type { UsageBadge, SpendBadge, ContextBadge, AdoptionBadge } from "@/lib/data";
 
@@ -107,6 +109,7 @@ interface UserStats {
 interface UserDetailClientProps {
   email: string;
   stats: UserStats;
+  usageAnalysis: UsageAnalysisResult;
 }
 
 function fmt(n: number): string {
@@ -189,7 +192,7 @@ const BADGE_STYLES: Record<string, { label: string; color: string; tooltip: stri
   },
 };
 
-export function UserDetailClient({ email, stats }: UserDetailClientProps) {
+export function UserDetailClient({ email, stats, usageAnalysis }: UserDetailClientProps) {
   const currentSpend = stats.spending[0];
   const activityDays = stats.dailyActivity.length;
   const totalAgentRequests = stats.dailyActivity.reduce((sum, d) => sum + d.agent_requests, 0);
@@ -435,6 +438,12 @@ export function UserDetailClient({ email, stats }: UserDetailClientProps) {
               </div>
             </div>
           </div>
+        </ExpandableCard>
+      )}
+
+      {usageAnalysis.context.total_requests > 0 && (
+        <ExpandableCard>
+          <UsageEfficiencyPanel analysis={usageAnalysis} />
         </ExpandableCard>
       )}
 
