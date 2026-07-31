@@ -75,6 +75,29 @@ function usageEventsDateFilter(days: number): string {
   return `-${days} days`;
 }
 
+/**
+ * Returns true only when usage_events coverage is sufficient to use as the
+ * basis for chart scaling.  Specifically: we need events from within the first
+ * 3 days of the billing cycle.  If collection only started recently (the
+ * container was newly deployed mid-cycle), the earliest event timestamp will
+ * be many days after cycleStartMs — in that case the scaling factor
+ * teamBilledCents / fullRaw inflates those few days wildly and the chart
+ * looks broken.  Falling back to daily_spend (groups API) gives a better
+ * result in that situation.
+ */
+function hasFullCycleEvents(db: Database.Database, cycleStartMs: number): boolean {
+  const row = db
+    .prepare(
+      `SELECT MIN(CAST(timestamp AS INTEGER)) as earliest
+       FROM usage_events
+       WHERE CAST(timestamp AS INTEGER) >= ?`,
+    )
+    .get(cycleStartMs) as { earliest: number | null };
+  if (!row?.earliest) return false;
+  const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+  return row.earliest - cycleStartMs < threeDaysMs;
+}
+
 function initSchema(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS members (
@@ -615,11 +638,11 @@ export function upsertSpending(members: MemberSpend[], cycleStart: string): void
         m.userId,
         m.name,
         cycleStart,
-        m.spendCents,
-        m.includedSpendCents,
-        m.fastPremiumRequests,
-        m.monthlyLimitDollars,
-        m.hardLimitOverrideDollars,
+        m.spendCents ?? 0,
+        m.includedSpendCents ?? 0,
+        m.fastPremiumRequests ?? 0,
+        m.monthlyLimitDollars ?? null,
+        m.hardLimitOverrideDollars ?? 0,
       );
     }
   });
@@ -1073,6 +1096,8 @@ export function getFullDashboard(days: number = 7): FullDashboard {
   );
 
   const billing = cycleBillingAnchor(db);
+  const eventsCoversFullCycle =
+    billing != null && hasFullCycleEvents(db, billing.cycleStartMs);
 
   const dailySpendWindowFromGroups = () =>
     (
@@ -1087,7 +1112,7 @@ export function getFullDashboard(days: number = 7): FullDashboard {
     ).total;
 
   let totalSpendCentsForWindow: number;
-  if (billing && billing.teamBilledCents > 0) {
+  if (billing && billing.teamBilledCents > 0 && eventsCoversFullCycle) {
     const fullRaw = (
       db
         .prepare(
@@ -1221,7 +1246,7 @@ export function getFullDashboard(days: number = 7): FullDashboard {
   const chartDateFilter = `-${chartDays} days`;
 
   let teamDailySpend: Array<{ date: string; spend_cents: number }> = [];
-  if (billing && billing.teamBilledCents > 0) {
+  if (billing && billing.teamBilledCents > 0 && eventsCoversFullCycle) {
     const fullRaw = (
       db
         .prepare(
@@ -1267,7 +1292,7 @@ export function getFullDashboard(days: number = 7): FullDashboard {
     name: string;
     spend_cents: number;
   }> = [];
-  if (billing && billing.teamBilledCents > 0) {
+  if (billing && billing.teamBilledCents > 0 && eventsCoversFullCycle) {
     dailySpendBreakdown = db
       .prepare(
         `
@@ -1969,7 +1994,7 @@ export function getTeamDailySpend(): Array<{ date: string; spend_cents: number }
       )
       .all() as Array<{ date: string; spend_cents: number }>;
 
-  if (!billing || billing.teamBilledCents <= 0) {
+  if (!billing || billing.teamBilledCents <= 0 || !hasFullCycleEvents(db, billing.cycleStartMs)) {
     return fromDailySpend();
   }
   const fullRaw = (

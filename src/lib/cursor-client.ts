@@ -205,7 +205,16 @@ export class CursorClient {
       cycleStart = new Date(data.subscriptionCycleStart).toISOString().split("T")[0] ?? "";
       limitedUsersCount = data.limitedUsersCount ?? 0;
 
-      allMembers.push(...data.teamMemberSpend);
+      // `overallSpendCents` is the real total-spend figure when the API
+      // returns it; `spendCents` alone can be 0 for users within their
+      // included allowance even though they have real usage. See MemberSpend
+      // in types.ts for context.
+      for (const m of data.teamMemberSpend) {
+        allMembers.push({
+          ...m,
+          spendCents: m.overallSpendCents ?? m.spendCents ?? 0,
+        });
+      }
 
       if (page >= data.totalPages) break;
       page++;

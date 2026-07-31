@@ -78,6 +78,12 @@ export interface MemberSpend {
   name: string;
   role: string;
   spendCents: number;
+  // As of mid-2026 the Cursor API returns the real total-spend figure in
+  // `overallSpendCents` while `spendCents` may report 0 for users within
+  // their included allowance (undocumented; see
+  // https://forum.cursor.com/t/admin-api-docs-missing-includedspendcents-and-new-teams-usage-metrics/162742).
+  // Optional because older/other team tiers may not return it.
+  overallSpendCents?: number;
   includedSpendCents: number;
   fastPremiumRequests: number;
   monthlyLimitDollars: number | null;
