@@ -1,0 +1,26 @@
+# User-level systemd oneshot unit that triggers the app's /api/cron endpoint
+# (collect -> detect -> alert). Meant to be run periodically by the companion
+# cursor-usage-tracker-cron.timer unit, not started directly.
+#
+# Requires cursor-usage-tracker.service (the app itself) to already be running.
+#
+# Install:
+#   sed "s|@INSTALL_DIR@|$(pwd)|" deploy/cursor-usage-tracker-cron.service > ~/.config/systemd/user/cursor-usage-tracker-cron.service
+#   sed "s|@INSTALL_DIR@|$(pwd)|" deploy/cursor-usage-tracker-cron.timer > ~/.config/systemd/user/cursor-usage-tracker-cron.timer
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now cursor-usage-tracker-cron.timer
+
+[Unit]
+Description=Cursor Usage Tracker - trigger /api/cron
+After=cursor-usage-tracker.service
+Requires=cursor-usage-tracker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=@INSTALL_DIR@/.env
+ExecStart=/usr/bin/curl -sf -X POST http://localhost:3000/api/cron \
+  -H "x-cron-secret: ${CRON_SECRET}" \
+  -o "@INSTALL_DIR@/data/cron-last-run.json"
+
+StandardOutput=append:@INSTALL_DIR@/data/tracker-cron.log
+StandardError=append:@INSTALL_DIR@/data/tracker-cron.log

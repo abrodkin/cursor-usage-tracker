@@ -1,0 +1,19 @@
+# Companion timer for cursor-usage-tracker-cron.service.
+#
+# Runs hourly, matching the aggregation cadence of Cursor's Admin API
+# (/teams/daily-usage-data and /teams/filtered-usage-events are aggregated
+# hourly server-side, so polling more often provides no extra freshness).
+#
+# Install: see deploy/cursor-usage-tracker-cron.service
+
+[Unit]
+Description=Cursor Usage Tracker - hourly cron timer
+Requires=cursor-usage-tracker-cron.service
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

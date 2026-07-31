@@ -1,0 +1,41 @@
+# User-level systemd unit for Podman Compose deployment (rootless, no sudo).
+#
+# Prerequisites:
+#   pip3 install --user podman-compose
+#   podman ps works without sudo
+#   loginctl enable-linger $USER   # optional: keep running after logout
+#
+# Do NOT put a docker-compose wrapper in PATH that calls "podman compose" —
+# that causes infinite recursion when podman compose looks up its provider.
+#
+# Install:
+#   sed "s|@INSTALL_DIR@|$(pwd)|" deploy/cursor-usage-tracker.service > ~/.config/systemd/user/cursor-usage-tracker.service
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now cursor-usage-tracker.service
+#
+# To automatically trigger data collection (POST /api/cron) on a schedule
+# instead of curling it by hand, also install the companion timer unit —
+# see deploy/cursor-usage-tracker-cron.service and .timer.
+
+[Unit]
+Description=Cursor Usage Tracker (Podman Compose)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@INSTALL_DIR@
+Environment=COMPOSE_PROJECT_NAME=cursor-usage-tracker
+
+ExecStart=/usr/bin/podman compose up --remove-orphans
+ExecStop=/usr/bin/podman compose down
+ExecStopPost=-/usr/bin/podman compose rm -f -s
+
+TimeoutStartSec=300
+TimeoutStopSec=60
+
+StandardOutput=append:@INSTALL_DIR@/data/tracker-service.log
+StandardError=append:@INSTALL_DIR@/data/tracker-service.log
+
+[Install]
+WantedBy=default.target
