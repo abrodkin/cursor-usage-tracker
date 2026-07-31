@@ -5,9 +5,27 @@ services:
       - "3000:3000"
     volumes:
       - tracker-data:/app/data
+      # On networks with TLS-inspecting proxies,
+      # outbound HTTPS to api.cursor.com fails with "unable to get local
+      # issuer certificate" because the proxy re-signs traffic with an
+      # internal CA. Mount that CA here and point NODE_EXTRA_CA_CERTS at it
+      # (affects only Node's fetch/undici trust, not the OS trust store).
+      # Diagnose: openssl s_client -connect api.cursor.com:443 -servername
+      # api.cursor.com | openssl x509 -noout -issuer  (look for your org's CA)
+      - /etc/pki/ca-trust/source/anchors/pyrenees-private-ca.crt:/etc/ssl/certs/pyrenees-private-ca.crt:ro
+    environment:
+      - NODE_EXTRA_CA_CERTS=/etc/ssl/certs/pyrenees-private-ca.crt
     env_file:
       - .env
     restart: unless-stopped
+    # Rootless Podman's default network namespace (pasta/slirp4netns) may not
+    # route through the same interface/tunnel a security client (e.g. a
+    # TLS-inspecting proxy) captures on the host, causing outbound
+    # connections from the container to hang and time out even though the
+    # host itself can reach the internet fine. network_mode: host shares the
+    # host's network namespace so the container goes through the same path.
+    # Ports publish directly on the host (no "ports:" mapping needed/applied).
+    network_mode: host
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/"]
       interval: 30s
